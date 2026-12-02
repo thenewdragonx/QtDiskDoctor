@@ -1,4 +1,5 @@
 #include "../src/core.hpp"
+#include <version>
 #include <iostream>
 int main(){ // Проверяем циклическую адресацию, случайные адреса и 64-битный диапазон.
  disk::Address a(16384,4096);for(int i=0;i<100;++i)if(a.take(false)!=unsigned(i%4))return 1;
