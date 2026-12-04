@@ -19,7 +19,7 @@
 #endif
 #endif
 struct Physical {
- QString path; quint64 capacity=0; unsigned sector=0;
+ QString path; quint64 capacity=0; unsigned sector=0, physicalSector=0; void *buffer=nullptr; unsigned bufferSize=0;
 #ifdef Q_OS_WIN
  HANDLE fd=INVALID_HANDLE_VALUE;
 #else
@@ -28,15 +28,17 @@ struct Physical {
  Physical()=default; Physical(const Physical&)=delete; Physical& operator=(const Physical&)=delete;
  ~Physical(){
 #ifdef Q_OS_WIN
+ if(buffer) VirtualFree(buffer,0,MEM_RELEASE);
  if(fd!=INVALID_HANDLE_VALUE) CloseHandle(fd);
 #else
+ free(buffer);
  if(fd>=0) ::close(fd);
 #endif
  }
  bool open(const QString &p){path=p;
 #ifdef Q_OS_WIN
  fd=CreateFileW(reinterpret_cast<LPCWSTR>(p.utf16()),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_FLAG_NO_BUFFERING,nullptr); if(fd==INVALID_HANDLE_VALUE)return false;
- DISK_GEOMETRY_EX g{}; DWORD n=0; if(!DeviceIoControl(fd,IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,nullptr,0,&g,sizeof(g),&n,nullptr))return false; capacity=g.DiskSize.QuadPart;sector=g.Geometry.BytesPerSector;
+ DISK_GEOMETRY_EX g{}; DWORD n=0; if(!DeviceIoControl(fd,IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,nullptr,0,&g,sizeof(g),&n,nullptr))return false; capacity=g.DiskSize.QuadPart;sector=g.Geometry.BytesPerSector; STORAGE_PROPERTY_QUERY query{};query.PropertyId=StorageAccessAlignmentProperty;query.QueryType=PropertyStandardQuery; STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR alignment{};if(DeviceIoControl(fd,IOCTL_STORAGE_QUERY_PROPERTY,&query,sizeof(query),&alignment,sizeof(alignment),&n,nullptr))physicalSector=alignment.BytesPerPhysicalSector;
 #else
  fd=::open(QFile::encodeName(p).constData(),O_RDONLY
 #ifdef Q_OS_LINUX
@@ -45,6 +47,7 @@ struct Physical {
  );if(fd<0)return false;
 #ifdef Q_OS_LINUX
  if(ioctl(fd,BLKGETSIZE64,&capacity)<0||ioctl(fd,BLKSSZGET,&sector)<0)return false;
+ if(ioctl(fd,BLKPBSZGET,&physicalSector)<0)physicalSector=0;
 #else
  uint64_t count=0;if(fcntl(fd,F_NOCACHE,1)<0||ioctl(fd,DKIOCGETBLOCKSIZE,&sector)<0||ioctl(fd,DKIOCGETBLOCKCOUNT,&count)<0||!sector||count>UINT64_MAX/sector)return false;capacity=count*sector;
 #endif
@@ -53,9 +56,9 @@ struct Physical {
  }
  bool read(quint64 offset,unsigned length){if(!disk::validRange(capacity,offset,length,sector)||offset>INT64_MAX)return false;
 #ifdef Q_OS_WIN
- void *buf=VirtualAlloc(nullptr,length,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);if(!buf)return false; LARGE_INTEGER pos;pos.QuadPart=offset;DWORD n=0;bool ok=SetFilePointerEx(fd,pos,nullptr,FILE_BEGIN)&&ReadFile(fd,buf,length,&n,nullptr)&&n==length;VirtualFree(buf,0,MEM_RELEASE);return ok;
+ if(bufferSize<length){if(buffer)VirtualFree(buffer,0,MEM_RELEASE);buffer=VirtualAlloc(nullptr,length,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);bufferSize=buffer?length:0;}if(!buffer)return false; LARGE_INTEGER pos;pos.QuadPart=offset;DWORD n=0;bool ok=SetFilePointerEx(fd,pos,nullptr,FILE_BEGIN)&&ReadFile(fd,buffer,length,&n,nullptr)&&n==length;return ok;
 #else
- void *buf=nullptr;if(posix_memalign(&buf,qMax(4096u,sector),length))return false;auto n=pread(fd,buf,length,static_cast<off_t>(offset));free(buf);return n==length;
+ if(bufferSize<length){free(buffer);buffer=nullptr;bufferSize=0;if(posix_memalign(&buffer,qMax(4096u,qMax(sector,physicalSector)),length))return false;bufferSize=length;}auto n=pread(fd,buffer,length,static_cast<off_t>(offset));return n>=0&&static_cast<unsigned long long>(n)==length;
 #endif
  }
  static QStringList candidates(){QStringList out;
