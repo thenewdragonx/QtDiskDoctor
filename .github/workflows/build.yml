@@ -16,6 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Linux graphics dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgl-dev libglx-dev libopengl-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-cursor-dev
       - run: python -m pip install aqtinstall==3.3.0
       - name: Install Qt from available 6.11 releases
         shell: bash
