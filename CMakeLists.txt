@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(QtDiskDoctor VERSION 0.1.2 LANGUAGES CXX)
+project(QtDiskDoctor VERSION 0.2.0 LANGUAGES CXX)
 # Не добавляем корень проекта в пути поиска заголовков.
 set(CMAKE_INCLUDE_CURRENT_DIR OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -32,3 +32,6 @@ enable_testing()
 add_executable(core_tests tests/core.cpp)
 
 add_test(NAME core_tests COMMAND core_tests)
+
+add_executable(range_tests tests/range.cpp)
+add_test(NAME range_tests COMMAND range_tests)
